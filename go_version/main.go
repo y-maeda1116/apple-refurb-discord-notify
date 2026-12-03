@@ -342,32 +342,10 @@ func commitInventory() bool {
 	return true
 }
 
-func main() {
-	if os.Getenv("DISCORD_WEBHOOK_URL") == "" {
-		logger.Println("DISCORD_WEBHOOK_URL environment variable not set")
-		os.Exit(1)
-	}
-
-	// 1. Fetch products from Apple
-	products, err := fetchProducts()
-	if err != nil {
-		logger.Fatalf("Failed to fetch products: %v", err)
-	}
-
-	// 2. Filter for Mac mini with 24GB+ RAM
-	filtered := filterProducts(products)
-	if len(filtered) == 0 {
-		logger.Println("No matching products found")
-		return
-	}
-
-	// 3. Load inventory
-	inventory, err := loadInventory()
-	if err != nil {
-		logger.Fatalf("Failed to load inventory: %v", err)
-	}
-
-	// 4. Process each product
+// processInventory は取得した商品と在庫情報を突き合わせ、新規・再入庫の商品を
+// notify で通知して在庫情報を更新し、消えた商品を在庫切れにマークする。
+// 通知に成功した件数を返す。filtered が空でも在庫切れマークは実行される。
+func processInventory(inventory *Inventory, filtered []NormalizedProduct, notify func(NormalizedProduct, string) bool) int {
 	currentProductIDs := make(map[string]bool)
 	notifiedCount := 0
 
@@ -388,7 +366,7 @@ func main() {
 		}
 
 		// Send notification
-		if sendDiscordEmbed(product, status) {
+		if notify(product, status) {
 			notifiedCount++
 
 			// Update inventory
@@ -417,12 +395,43 @@ func main() {
 
 	// Mark products that disappeared as out of stock
 	for id, info := range inventory.Products {
-		if !currentProductIDs[id] {
+		if !currentProductIDs[id] && info.InStock {
 			info.InStock = false
 			inventory.Products[id] = info
 			logger.Printf("Marked out of stock: %s", info.Name)
 		}
 	}
+
+	return notifiedCount
+}
+
+func main() {
+	if os.Getenv("DISCORD_WEBHOOK_URL") == "" {
+		logger.Println("DISCORD_WEBHOOK_URL environment variable not set")
+		os.Exit(1)
+	}
+
+	// 1. Fetch products from Apple
+	products, err := fetchProducts()
+	if err != nil {
+		logger.Fatalf("Failed to fetch products: %v", err)
+	}
+
+	// 2. Filter for Mac mini with 24GB+ RAM
+	// 0件でも後続の在庫切れマーク・保存まで処理する（再入庫検知に必要）
+	filtered := filterProducts(products)
+	if len(filtered) == 0 {
+		logger.Println("No matching products found")
+	}
+
+	// 3. Load inventory
+	inventory, err := loadInventory()
+	if err != nil {
+		logger.Fatalf("Failed to load inventory: %v", err)
+	}
+
+	// 4. Process each product and mark disappeared ones as out of stock
+	notifiedCount := processInventory(inventory, filtered, sendDiscordEmbed)
 
 	// 5. Save inventory
 	if err := saveInventory(inventory); err != nil {
