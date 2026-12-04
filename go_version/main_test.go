@@ -85,3 +85,30 @@ func TestFetchAndNotifyMacBookAir(t *testing.T) {
 		t.Error("Discordへの送信に失敗しました")
 	}
 }
+
+func TestParseProductsMissingFieldReturnsError(t *testing.T) {
+	if _, err := parseProducts("<html><body>no data here</body></html>"); err == nil {
+		t.Fatal("products フィールドが無い場合は error を返すべき")
+	}
+}
+
+func TestParseProductsEmptyArray(t *testing.T) {
+	products, err := parseProducts(`<script>{"products": []}</script>`)
+	if err != nil {
+		t.Fatalf("空配列は error にならないはず: %v", err)
+	}
+	if len(products) != 0 {
+		t.Fatalf("0件のはず: %d", len(products))
+	}
+}
+
+func TestParseProductsWithItems(t *testing.T) {
+	html := `{"products": [{"dimensions": {"refurbClearModel": "macmini", "dimensionRelYear": "2024", "tsMemorySize": "24gb"}, "productTile": {"id": "x1", "price": {"currentPrice": "¥100,000"}}}]}`
+	products, err := parseProducts(html)
+	if err != nil {
+		t.Fatalf("予期しない error: %v", err)
+	}
+	if len(products) != 1 || products[0].ProductTile.ID != "x1" {
+		t.Fatalf("商品が取れていない: %+v", products)
+	}
+}

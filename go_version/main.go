@@ -116,13 +116,24 @@ func fetchProducts() ([]Product, error) {
 		return nil, fmt.Errorf("failed to read response: %w", err)
 	}
 
-	// Extract products array from HTML
-	html := string(body)
-	re := regexp.MustCompile(`products"\s*:\s*(\[[^\]]+(?:\[[^\]]*\][^\]]*)*\])`)
-	matches := re.FindStringSubmatch(html)
+	products, err := parseProducts(string(body))
+	if err != nil {
+		return nil, err
+	}
+
+	logger.Printf("Fetched %d products from Apple", len(products))
+	return products, nil
+}
+
+var productsRegexp = regexp.MustCompile(`products"\s*:\s*(\[[^\]]*(?:\[[^\]]*\][^\]]*)*\])`)
+
+// parseProducts は HTML から products 配列を取り出す。
+// products フィールドが見つからない（抽出失敗）場合は error を返す。
+// 本当に空の配列（[]）のときだけ空スライスを nil error で返す。
+func parseProducts(html string) ([]Product, error) {
+	matches := productsRegexp.FindStringSubmatch(html)
 	if len(matches) < 2 {
-		logger.Println("Could not find products data in HTML")
-		return []Product{}, nil
+		return nil, fmt.Errorf("products field not found in HTML")
 	}
 
 	// Fix JSON syntax (JavaScript to Go)
@@ -130,12 +141,10 @@ func fetchProducts() ([]Product, error) {
 	productsJSON = regexp.MustCompile(`(\w+)\s*:`).ReplaceAllString(productsJSON, `"$1":`)
 	productsJSON = strings.ReplaceAll(productsJSON, "'", "\"")
 
-	var products []Product
+	products := []Product{}
 	if err := json.Unmarshal([]byte(productsJSON), &products); err != nil {
 		return nil, fmt.Errorf("failed to parse products JSON: %w", err)
 	}
-
-	logger.Printf("Fetched %d products from Apple", len(products))
 	return products, nil
 }
 
