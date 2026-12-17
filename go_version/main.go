@@ -105,7 +105,11 @@ func fetchProducts() ([]Product, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch products: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil {
+			logger.Printf("Failed to close response body: %v", cerr)
+		}
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
@@ -155,7 +159,11 @@ func extractRAM(product Product) int {
 		re := regexp.MustCompile(`(\d+)`)
 		matches := re.FindStringSubmatch(ramStr)
 		if len(matches) > 1 {
-			ram, _ := strconv.Atoi(matches[1])
+			ram, err := strconv.Atoi(matches[1])
+			if err != nil {
+				logger.Printf("Failed to parse RAM size %q: %v", matches[1], err)
+				return 0
+			}
 			return ram
 		}
 	}
@@ -259,7 +267,7 @@ func saveInventory(inventory *Inventory) error {
 		return fmt.Errorf("failed to marshal inventory: %w", err)
 	}
 
-	if err := os.WriteFile(inventoryFilePath, data, 0644); err != nil {
+	if err := os.WriteFile(inventoryFilePath, data, 0644); err != nil { //nolint:gosec // G306: inventory.json は CI がコミットして共有するため 0644 が必要
 		return fmt.Errorf("failed to write inventory: %w", err)
 	}
 
@@ -278,9 +286,6 @@ func sendDiscordEmbed(product NormalizedProduct, status string) bool {
 	if status != "new" {
 		statusText = "再入庫 🆕"
 	}
-
-	priceFormatted := fmt.Sprintf("¥%d,", product.PriceRaw)
-	priceFormatted = priceFormatted[:len(priceFormatted)-1] + ","
 
 	embed := DiscordEmbed{
 		Embeds: []DiscordEmbedData{
@@ -303,14 +308,22 @@ func sendDiscordEmbed(product NormalizedProduct, status string) bool {
 		},
 	}
 
-	data, _ := json.Marshal(embed)
+	data, err := json.Marshal(embed)
+	if err != nil {
+		logger.Printf("Failed to marshal Discord embed: %v", err)
+		return false
+	}
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Post(webhookURL, "application/json", strings.NewReader(string(data)))
+	resp, err := client.Post(webhookURL, "application/json", strings.NewReader(string(data))) //nolint:gosec // G704: 送信先は環境変数 DISCORD_WEBHOOK_URL で運用者が指定する webhook
 	if err != nil {
 		logger.Printf("Failed to send Discord notification: %v", err)
 		return false
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil {
+			logger.Printf("Failed to close response body: %v", cerr)
+		}
+	}()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		logger.Printf("Discord webhook returned status: %d", resp.StatusCode)
@@ -331,7 +344,9 @@ func commitInventory() bool {
 	}
 
 	// Add and commit changes
-	exec.Command("git", "add", inventoryFilePath).Run()
+	if err := exec.Command("git", "add", inventoryFilePath).Run(); err != nil {
+		logger.Printf("Failed to git add inventory.json: %v", err)
+	}
 	cmd = exec.Command("git", "commit", "-m", "chore: update inventory [skip ci]")
 	cmd.Dir = ".."
 	if err := cmd.Run(); err != nil {
