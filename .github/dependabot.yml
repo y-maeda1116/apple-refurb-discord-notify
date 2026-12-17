@@ -3,14 +3,14 @@ updates:
   - package-ecosystem: "gomod"
     directory: "/go_version"
     schedule:
-      interval: "weekly"
+      interval: "daily"
 
   - package-ecosystem: "pip"
     directory: "/python_version"
     schedule:
-      interval: "weekly"
+      interval: "daily"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "daily"

@@ -1,0 +1,21 @@
+name: Go Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # 新しく公表された脆弱性で main が赤くなったことに、PR が無くても気づけるようにする
+    - cron: "23 21 * * 0" # 毎週月曜 06:23 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # golangci-lint（リポ直下の .golangci.yml）と govulncheck
+  go-security:
+    uses: y-maeda1116/security-base/.github/workflows/reusable-go-security.yml@87ef71874a86ea813f42d0aefab018ed53c59a70 # v1.0.0
+    with:
+      # Go のコードは go_version/ にある（python_version/ は別の実装）
+      working-directory: go_version
